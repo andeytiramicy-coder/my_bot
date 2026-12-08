@@ -1,0 +1,282 @@
+========================================
+ФАЙЛ: ai_engine.py
+========================================
+from openai import AsyncOpenAI
+import config
+
+
+def load_knowledge() -> str:
+    if config.KNOWLEDGE_FILE.exists():
+        return config.KNOWLEDGE_FILE.read_text(encoding="utf-8")
+    return "Прайс-лист временно обновляется. Оставьте номер телефона, и мастер перезвонит."
+
+
+def fallback_reply(user_text: str, knowledge: str) -> str:
+    words = [w.lower() for w in user_text.split() if len(w) > 3]
+    matched = [line for line in knowledge.splitlines() if any(w in line.lower() for w in words)]
+    if matched:
+        info = "\n".join(matched[:6])
+        return f"По вашему запросу в прайсе есть:\n{info}\n\nНапишите марку авто и номер телефона для записи!"
+    return f"Наш актуальный прайс:\n\n{knowledge[:900]}\n\nНапишите марку авто и телефон, чтобы записаться."
+
+
+async def generate_reply(user_text: str, history: list[dict]) -> str:
+    knowledge = load_knowledge()
+    if not config.AI_API_KEY:
+        return fallback_reply(user_text, knowledge)
+
+    system_prompt = (
+        "Ты вежливый ИИ-менеджер автосервиса. Отвечай строго по базе знаний ниже, "
+        "не выдумывай цены. Если клиент хочет записаться, попроси марку авто и номер телефона.\n\n"
+        f"{knowledge}"
+    )
+    messages = [{"role": "system", "content": system_prompt}, *history, {"role": "user", "content": user_text}]
+
+    try:
+        client = AsyncOpenAI(api_key=config.AI_API_KEY, base_url=config.AI_BASE_URL)
+        resp = await client.chat.completions.create(
+            model=config.AI_MODEL,
+            messages=messages,
+            temperature=0.3,
+            max_tokens=450,
+        )
+        return (resp.choices[0].message.content or "").strip() or fallback_reply(user_text, knowledge)
+    except Exception:
+        return fallback_reply(user_text, knowledge)
+
+
+========================================
+ФАЙЛ: config.py
+========================================
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).parent
+load_dotenv(BASE_DIR / ".env")
+
+BOT_TOKEN: str = os.getenv("BOT_TOKEN", "")
+ADMIN_ID: int = int(os.getenv("ADMIN_ID", "0"))
+AI_API_KEY: str = os.getenv("AI_API_KEY", "")
+AI_BASE_URL: str = os.getenv("AI_BASE_URL", "https://openrouter.ai")
+AI_MODEL: str = os.getenv("AI_MODEL", "google/gemini-2.0-flash-001")
+KNOWLEDGE_FILE: Path = BASE_DIR / "knowledge.txt"
+WEB_HOST: str = os.getenv("WEB_HOST", "127.0.0.1")
+WEB_PORT: int = int(os.getenv("WEB_PORT", "8000"))
+
+
+========================================
+ФАЙЛ: database.py
+========================================
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+
+DB_PATH = Path(__file__).parent / "bot_data.db"
+
+
+def get_conn() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db() -> None:
+    with get_conn() as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS leads (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                phone TEXT NOT NULL,
+                request_text TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+
+
+def add_message(user_id: int, role: str, content: str) -> None:
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO messages (user_id, role, content, created_at) VALUES (?, ?, ?, ?)",
+            (user_id, role, content, now),
+        )
+        conn.execute(
+            """
+            DELETE FROM messages
+            WHERE user_id = ? AND id NOT IN (
+                SELECT id FROM messages WHERE user_id = ? ORDER BY id DESC LIMIT 10
+            )
+            """,
+            (user_id, user_id),
+        )
+
+
+def get_history(user_id: int, limit: int = 10) -> list[dict]:
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT role, content FROM messages WHERE user_id = ? ORDER BY id DESC LIMIT ?",
+            (user_id, limit),
+        ).fetchall()
+    return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
+
+
+def add_lead(user_id: int, name: str, phone: str, request_text: str) -> int:
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with get_conn() as conn:
+        cur = conn.execute(
+            "INSERT INTO leads (user_id, name, phone, request_text, created_at) VALUES (?, ?, ?, ?, ?)",
+            (user_id, name, phone, request_text, now),
+        )
+        return int(cur.lastrowid)
+
+
+def get_leads(limit: int = 50) -> list[dict]:
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT id, user_id, name, phone, request_text, created_at FROM leads ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+========================================
+ФАЙЛ: handlers.py
+========================================
+import re
+from aiogram import Router, F
+from aiogram.filters import CommandStart, Command
+from aiogram.types import Message
+import config, database, ai_engine
+
+router = Router()
+PHONE_RE = re.compile(r"(?:\+7|8|7)[\s\-\(\)]*\d{3}[\s\-\(\)]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}")
+
+
+@router.message(CommandStart())
+async def cmd_start(message: Message) -> None:
+    name = message.from_user.first_name or "Клиент"
+    await message.answer(
+        f"Здравствуйте, {name}! Я ИИ-помощник автосервиса.\n"
+        "Подскажу цены на услуги и помогу записаться — просто напишите, что вас интересует."
+    )
+
+
+@router.message(Command("update"))
+async def cmd_update(message: Message) -> None:
+    if config.ADMIN_ID and message.from_user.id != config.ADMIN_ID:
+        await message.answer("Эта команда доступна только администратору.")
+        return
+    new_text = (message.text or "").replace("/update", "", 1).strip()
+    if len(new_text) < 10:
+        await message.answer("Отправьте команду вместе с новым текстом прайса:\n/update Новый прайс-лист...")
+        return
+    config.KNOWLEDGE_FILE.write_text(new_text, encoding="utf-8")
+    await message.answer("✅ Прайс-лист успешно обновлен! Бот уже отвечает по новым ценам.")
+
+
+@router.message(F.text)
+async def handle_client_message(message: Message) -> None:
+    user_id = message.from_user.id
+    user_name = message.from_user.full_name or "Без имени"
+    text = message.text.strip()
+
+    phone_match = PHONE_RE.search(text)
+    if phone_match:
+        phone = phone_match.group(0)
+        lead_id = database.add_lead(user_id, user_name, phone, text)
+        if config.ADMIN_ID:
+            admin_msg = (
+                f"🔥 НОВАЯ ЗАЯВКА #{lead_id}\n"
+                f"👤 Клиент: {user_name} (ID: {user_id})\n"
+                f"📞 Телефон: {phone}\n"
+                f"💬 Сообщение: {text}"
+            )
+            try:
+                await message.bot.send_message(config.ADMIN_ID, admin_msg)
+            except Exception:
+                pass
+        database.add_message(user_id, "user", text)
+        reply = f"Спасибо, {user_name}! Ваша заявка #{lead_id} принята, мастер свяжется с вами по номеру {phone}."
+        database.add_message(user_id, "assistant", reply)
+        await message.answer(reply)
+        return
+
+    await message.bot.send_chat_action(message.chat.id, "typing")
+    history = database.get_history(user_id, limit=10)
+    reply = await ai_engine.generate_reply(text, history)
+    database.add_message(user_id, "user", text)
+    database.add_message(user_id, "assistant", reply)
+    await message.answer(reply)
+
+
+========================================
+ФАЙЛ: main.py
+========================================
+import asyncio
+import html
+import uvicorn
+from aiogram import Bot, Dispatcher
+from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
+import config, database, handlers
+
+app = FastAPI(title="AI Bot Admin")
+
+
+@app.get("/", response_class=HTMLResponse)
+async def dashboard() -> str:
+    leads = database.get_leads(50)
+    rows = "".join(
+        f"<tr><td>{l['id']}</td><td>{html.escape(l['created_at'])}</td>"
+        f"<td>{html.escape(l['name'])}</td><td>{html.escape(l['phone'])}</td>"
+        f"<td>{html.escape(l['request_text'])}</td></tr>"
+        for l in leads
+    )
+    return (
+        f"<html><body style='font-family:sans-serif;padding:20px'>"
+        f"<h2>Заявки клиентов ({len(leads)})</h2>"
+        f"<table border='1' cellpadding='8' cellspacing='0'>"
+        f"<tr><th>ID</th><th>Дата</th><th>Клиент</th><th>Телефон</th><th>Запрос</th></tr>"
+        f"{rows or '<tr><td colspan=5>Заявок пока нет</td></tr>'}</table></body></html>"
+    )
+
+
+async def run_web() -> None:
+    cfg = uvicorn.Config(app, host=config.WEB_HOST, port=config.WEB_PORT, log_level="warning")
+    server = uvicorn.Server(cfg)
+    await server.serve()
+
+
+async def run_bot() -> None:
+    if not config.BOT_TOKEN:
+        raise RuntimeError("Укажите BOT_TOKEN в файле .env")
+    bot = Bot(token=config.BOT_TOKEN)
+    dp = Dispatcher()
+    dp.include_router(handlers.router)
+    await bot.delete_webhook(drop_pending_updates=True)
+    await dp.start_polling(bot)
+
+
+async def main() -> None:
+    database.init_db()
+    print(f"Веб-панель запущена: http://{config.WEB_HOST}:{config.WEB_PORT}")
+    await asyncio.gather(run_web(), run_bot())
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

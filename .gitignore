@@ -1,0 +1,10 @@
+.env
+.venv/
+venv/
+__pycache__/
+.backups/
+logs/
+reports/
+tasks.txt
+PROJECT_CONTEXT.txt
+*.zip
