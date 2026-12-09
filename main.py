@@ -1,52 +1,57 @@
 import asyncio
-import html
-import uvicorn
 from aiogram import Bot, Dispatcher
-from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
-import config, database, handlers
-
-app = FastAPI(title="AI Bot Admin")
-
-
-@app.get("/", response_class=HTMLResponse)
-async def dashboard() -> str:
-    leads = database.get_leads(50)
-    rows = "".join(
-        f"<tr><td>{l['id']}</td><td>{html.escape(l['created_at'])}</td>"
-        f"<td>{html.escape(l['name'])}</td><td>{html.escape(l['phone'])}</td>"
-        f"<td>{html.escape(l['request_text'])}</td></tr>"
-        for l in leads
-    )
-    return (
-        f"<html><body style='font-family:sans-serif;padding:20px'>"
-        f"<h2>Заявки клиентов ({len(leads)})</h2>"
-        f"<table border='1' cellpadding='8' cellspacing='0'>"
-        f"<tr><th>ID</th><th>Дата</th><th>Клиент</th><th>Телефон</th><th>Запрос</th></tr>"
-        f"{rows or '<tr><td colspan=5>Заявок пока нет</td></tr>'}</table></body></html>"
-    )
+from aiogram.client.session.aiohttp import AiohttpSession
+from config import BOT_TOKEN, CHECK_INTERVAL, PROXY_URL
+from database import get_setting, init_db
+from handlers import format_job_card, get_target_chat_id, router
+from tg_scraper import scan_all_channels
 
 
-async def run_web() -> None:
-    cfg = uvicorn.Config(app, host=config.WEB_HOST, port=config.WEB_PORT, log_level="warning")
-    server = uvicorn.Server(cfg)
-    await server.serve()
-
-
-async def run_bot() -> None:
-    if not config.BOT_TOKEN:
-        raise RuntimeError("Укажите BOT_TOKEN в файле .env")
-    bot = Bot(token=config.BOT_TOKEN)
-    dp = Dispatcher()
-    dp.include_router(handlers.router)
-    await bot.delete_webhook(drop_pending_updates=True)
-    await dp.start_polling(bot)
+async def background_monitor(bot: Bot) -> None:
+    await asyncio.sleep(5)
+    while True:
+        try:
+            if get_setting("paused", "0") != "1":
+                chat_id = get_target_chat_id()
+                if chat_id:
+                    jobs = await scan_all_channels()
+                    for job in jobs[:15]:
+                        card_text, kb = format_job_card(job)
+                        await bot.send_message(
+                            chat_id=chat_id,
+                            text=card_text,
+                            parse_mode="HTML",
+                            reply_markup=kb,
+                            disable_web_page_preview=True,
+                        )
+                        await asyncio.sleep(0.6)
+        except Exception as e:
+            print(f"[Фоновый мониторинг Ошибка]: {e}")
+        await asyncio.sleep(CHECK_INTERVAL)
 
 
 async def main() -> None:
-    database.init_db()
-    print(f"Веб-панель запущена: http://{config.WEB_HOST}:{config.WEB_PORT}")
-    await asyncio.gather(run_web(), run_bot())
+    if not BOT_TOKEN:
+        raise RuntimeError(
+            "Укажи BOT_TOKEN в файле C:\\Projects\\my_bot\\.env перед запуском!"
+        )
+
+    init_db()
+    session = AiohttpSession(proxy=PROXY_URL) if PROXY_URL else None
+    bot = Bot(token=BOT_TOKEN, session=session)
+    dp = Dispatcher()
+    dp.include_router(router)
+
+    monitor_task = asyncio.create_task(background_monitor(bot))
+    print(
+        f"🤖 Монитор Telegram-каналов запущен (интервал {CHECK_INTERVAL} сек., "
+        f"прокси: {'ВКЛ' if PROXY_URL else 'ВЫКЛ'})"
+    )
+    try:
+        await dp.start_polling(bot)
+    finally:
+        monitor_task.cancel()
+        await bot.session.close()
 
 
 if __name__ == "__main__":
