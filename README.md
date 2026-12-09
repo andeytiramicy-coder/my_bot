@@ -12,5 +12,6 @@ my_bot/
 ├── handlers.py
 ├── knowledge.txt
 ├── main.py
+├── README.md
 └── requirements.txt
 ```
