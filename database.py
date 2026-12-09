@@ -1,8 +1,5 @@
 import sqlite3
-from datetime import datetime
-from pathlib import Path
-
-DB_PATH = Path(__file__).parent / "bot_data.db"
+from config import DB_PATH, DEFAULT_CHANNELS
 
 
 def get_conn() -> sqlite3.Connection:
@@ -15,70 +12,118 @@ def init_db() -> None:
     with get_conn() as conn:
         conn.execute(
             """
-            CREATE TABLE IF NOT EXISTS messages (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
-                role TEXT NOT NULL,
-                content TEXT NOT NULL,
-                created_at TEXT NOT NULL
+            CREATE TABLE IF NOT EXISTS channels (
+                username TEXT PRIMARY KEY,
+                added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
             """
         )
         conn.execute(
             """
-            CREATE TABLE IF NOT EXISTS leads (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
-                name TEXT NOT NULL,
-                phone TEXT NOT NULL,
-                request_text TEXT NOT NULL,
-                created_at TEXT NOT NULL
+            CREATE TABLE IF NOT EXISTS seen_posts (
+                post_uid TEXT PRIMARY KEY,
+                channel TEXT,
+                title TEXT,
+                contact TEXT,
+                post_url TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
             """
         )
-
-
-def add_message(user_id: int, role: str, content: str) -> None:
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    with get_conn() as conn:
-        conn.execute(
-            "INSERT INTO messages (user_id, role, content, created_at) VALUES (?, ?, ?, ?)",
-            (user_id, role, content, now),
-        )
         conn.execute(
             """
-            DELETE FROM messages
-            WHERE user_id = ? AND id NOT IN (
-                SELECT id FROM messages WHERE user_id = ? ORDER BY id DESC LIMIT 10
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT
             )
-            """,
-            (user_id, user_id),
+            """
         )
+        cnt = conn.execute("SELECT COUNT(*) FROM channels").fetchone()[0]
+        if cnt == 0:
+            for ch in DEFAULT_CHANNELS:
+                conn.execute(
+                    "INSERT OR IGNORE INTO channels(username) VALUES (?)",
+                    (ch.lower().lstrip("@"),),
+                )
 
 
-def get_history(user_id: int, limit: int = 10) -> list[dict]:
+def get_channels() -> list[str]:
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT role, content FROM messages WHERE user_id = ? ORDER BY id DESC LIMIT ?",
-            (user_id, limit),
+            "SELECT username FROM channels ORDER BY username ASC"
         ).fetchall()
-    return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
+    return [r["username"] for r in rows]
 
 
-def add_lead(user_id: int, name: str, phone: str, request_text: str) -> int:
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+def add_channel(raw_name: str) -> tuple[bool, str]:
+    clean = (
+        raw_name.strip()
+        .replace("https://t.me", "")
+        .replace("https://t.me", "")
+        .replace("http://t.me", "")
+        .strip("/")
+        .lstrip("@")
+        .lower()
+    )
+    if not clean or "/" in clean or len(clean) < 3:
+        return False, ""
     with get_conn() as conn:
         cur = conn.execute(
-            "INSERT INTO leads (user_id, name, phone, request_text, created_at) VALUES (?, ?, ?, ?, ?)",
-            (user_id, name, phone, request_text, now),
+            "INSERT OR IGNORE INTO channels(username) VALUES (?)",
+            (clean,),
         )
-        return int(cur.lastrowid)
+        return cur.rowcount > 0, clean
 
 
-def get_leads(limit: int = 50) -> list[dict]:
+def remove_channel(raw_name: str) -> tuple[bool, str]:
+    clean = raw_name.strip().lstrip("@").lower()
     with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT id, user_id, name, phone, request_text, created_at FROM leads ORDER BY id DESC LIMIT ?",
-            (limit,),
-        ).fetchall()
-    return [dict(r) for r in rows]
+        cur = conn.execute(
+            "DELETE FROM channels WHERE username = ?",
+            (clean,),
+        )
+        return cur.rowcount > 0, clean
+
+
+def is_post_seen(post_uid: str) -> bool:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM seen_posts WHERE post_uid = ?",
+            (post_uid,),
+        ).fetchone()
+    return row is not None
+
+
+def save_post(
+    post_uid: str,
+    channel: str,
+    title: str,
+    contact: str,
+    post_url: str,
+) -> bool:
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT OR IGNORE INTO seen_posts(post_uid, channel, title, contact, post_url)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (post_uid, channel, title, contact, post_url),
+        )
+        return cur.rowcount > 0
+
+
+def get_setting(key: str, default: str = "") -> str:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT value FROM settings WHERE key = ?",
+            (key,),
+        ).fetchone()
+    return row["value"] if row else default
+
+
+def set_setting(key: str, value: str) -> None:
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)",
+            (key, value),
+        )
