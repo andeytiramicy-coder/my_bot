@@ -13,5 +13,6 @@ my_bot/
 ├── knowledge.txt
 ├── main.py
 ├── README.md
-└── requirements.txt
+├── requirements.txt
+└── tg_scraper.py
 ```
