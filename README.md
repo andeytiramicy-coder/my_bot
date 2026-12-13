@@ -42,3 +42,18 @@
 
 * **Разработчик:** Иван ([https://github.com](https://github.com))
 * **Telegram для связи:** [@aoriastra](https://t.me)
+
+## 📂 Архитектура проекта
+
+```text
+my_bot/
+├── ai_engine.py
+├── config.py
+├── database.py
+├── handlers.py
+├── knowledge.txt
+├── main.py
+├── README.md
+├── requirements.txt
+└── tg_scraper.py
+```
