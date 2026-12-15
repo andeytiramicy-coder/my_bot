@@ -1,9 +1,9 @@
 # Telegram AI Assistant & Channel Monitor (`my_bot`)
 
-![Python](https://shields.io)
-![aiogram 3](https://shields.io)
-![SQLite](https://shields.io)
-![LLM Backend](https://shields.io)
+![Python](https://img.shields.io/badge/my_bot-active-2EA043)
+![aiogram 3](https://img.shields.io/badge/my_bot-active-2EA043)
+![SQLite](https://img.shields.io/badge/my_bot-active-2EA043)
+![LLM Backend](https://img.shields.io/badge/my_bot-active-2EA043)
 
 > **Asynchronous Telegram AI Assistant and Automated Channel Monitoring Service built on Python and `aiogram 3`.** Combines multi-turn conversational AI backed by local **Ollama** or **OpenAI-compatible** LLM endpoints, persistent per-chat SQLite context memory, keyword/semantic channel post filtering, and scheduled digest delivery.
 
