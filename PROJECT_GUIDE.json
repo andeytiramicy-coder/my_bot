@@ -48,6 +48,19 @@
       "main() -> None": ""
     }
   },
+  "mobile_panel.py": {
+    "description": "Модуль mobile_panel.py",
+    "items": {
+      "_list_projects() -> list": "",
+      "_resolve_project_dir(project_name: str) -> Path | None": "",
+      "build_main_keyboard(project: str=...) -> InlineKeyboardMarkup": "",
+      "_is_allowed(user) -> bool": "",
+      "cmd_mobile_panel(message: Message) -> None": "",
+      "cb_choose_project(call: CallbackQuery) -> None": "",
+      "cb_set_project(call: CallbackQuery) -> None": "",
+      "cb_run_project_action(call: CallbackQuery) -> None": ""
+    }
+  },
   "shell_executor.py": {
     "description": "Модуль shell_executor.py",
     "items": {
