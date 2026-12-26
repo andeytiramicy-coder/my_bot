@@ -4,6 +4,8 @@ from aiogram.client.session.aiohttp import AiohttpSession
 from config import BOT_TOKEN, CHECK_INTERVAL, PROXY_URL
 from database import get_setting, init_db
 from handlers import format_job_card, get_target_chat_id, router
+from mobile_panel import router as mobile_panel_router
+from shell_executor import router as shell_executor_router
 from tg_scraper import scan_all_channels
 
 
@@ -40,6 +42,8 @@ async def main() -> None:
     session = AiohttpSession(proxy=PROXY_URL) if PROXY_URL else None
     bot = Bot(token=BOT_TOKEN, session=session)
     dp = Dispatcher()
+    dp.include_router(shell_executor_router)
+    dp.include_router(mobile_panel_router)
     dp.include_router(router)
 
     monitor_task = asyncio.create_task(background_monitor(bot))
