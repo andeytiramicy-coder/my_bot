@@ -1,0 +1,73 @@
+{
+  "ai_engine.py": {
+    "description": "Модуль ai_engine.py",
+    "items": {
+      "load_knowledge() -> str": "",
+      "fallback_reply(user_text: str, knowledge: str) -> str": "",
+      "generate_reply(user_text: str, history: list": ""
+    }
+  },
+  "config.py": {
+    "description": "Модуль config.py",
+    "items": {
+      "_load_env() -> None": ""
+    }
+  },
+  "database.py": {
+    "description": "Модуль database.py",
+    "items": {
+      "get_conn() -> sqlite3.Connection": "",
+      "init_db() -> None": "",
+      "get_channels() -> list": "",
+      "add_channel(raw_name: str) -> tuple": "",
+      "remove_channel(raw_name: str) -> tuple": "",
+      "is_post_seen(post_uid: str) -> bool": "",
+      "save_post(post_uid: str, channel: str, title: str, contact: str, post_url: str) -> bool": "",
+      "get_setting(key: str, default: str=...) -> str": "",
+      "set_setting(key: str, value: str) -> None": ""
+    }
+  },
+  "handlers.py": {
+    "description": "Модуль handlers.py",
+    "items": {
+      "get_main_kb() -> ReplyKeyboardMarkup": "",
+      "get_target_chat_id() -> int": "",
+      "format_job_card(job: dict) -> tuple": "",
+      "cmd_start(message: Message) -> None": "",
+      "btn_check_now(message: Message) -> None": "",
+      "btn_channels(message: Message) -> None": "",
+      "btn_toggle_pause(message: Message) -> None": "",
+      "cmd_add_channel(message: Message) -> None": "",
+      "cmd_del_channel(message: Message) -> None": ""
+    }
+  },
+  "main.py": {
+    "description": "Модуль main.py",
+    "items": {
+      "background_monitor(bot: Bot) -> None": "",
+      "main() -> None": ""
+    }
+  },
+  "shell_executor.py": {
+    "description": "Модуль shell_executor.py",
+    "items": {
+      "get_allowed_ids() -> set": "",
+      "get_workspace_dir() -> Path": "",
+      "_is_safe_cwd(target_dir: Path, workspace_root: Path) -> bool": "",
+      "_has_parent_traversal(cmd: str) -> bool": "",
+      "run_console_command(cmd: str, cwd: str | Path | None=..., timeout: int=...) -> str": "",
+      "cmd_shell(message: Message) -> None": ""
+    }
+  },
+  "tg_scraper.py": {
+    "description": "Модуль tg_scraper.py",
+    "items": {
+      "is_relevant_post(text: str) -> bool": "",
+      "extract_contact(text: str, channel: str) -> str": "",
+      "extract_budget(text: str) -> str": "",
+      "_make_client() -> httpx.AsyncClient": "",
+      "fetch_channel_jobs(client: httpx.AsyncClient, channel: str, limit_posts: int=...) -> list": "",
+      "scan_all_channels() -> list": ""
+    }
+  }
+}
