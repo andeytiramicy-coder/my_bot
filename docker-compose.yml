@@ -1,0 +1,19 @@
+services:
+  team_bot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: my_team_bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - WORKSPACE_DIR=/workspace
+    volumes:
+      - ./projects:/workspace
+      - ./data:/app/data
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
