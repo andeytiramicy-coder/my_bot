@@ -36,63 +36,47 @@
 
 ## Configuration (`.env`)
 
-Create a `.env` file in `C:\Projects\my_bot\.env` with your Telegram credentials, LLM provider settings, and database paths:
+Copy `.env.example` to `.env` and fill in your Telegram credentials and optional AI settings:
 
 ```ini
-# Telegram Bot Credentials
-BOT_TOKEN=1234567890:ABCdefGHIjklMNOpqrsTUVwxyz
-ADMIN_IDS=123456789,987654321
-ALLOWED_USER_IDS=123456789
+BOT_TOKEN=your_telegram_bot_token_here
+ADMIN_ID=123456789
+ALLOWED_IDS=123456789,987654321
 
-# LLM Provider Configuration (ollama | openai)
-LLM_PROVIDER=ollama
-LLM_BASE_URL=http://localhost:11434
-LLM_API_KEY=ollama
-LLM_MODEL=qwen2.5:14b
-LLM_TIMEOUT_SECONDS=120
-MAX_CONTEXT_MESSAGES=20
+WORKSPACE_DIR=/workspace
+DEFAULT_PROJECT=ai_helper
 
-# Storage & Channel Monitor Settings
-DB_PATH=data/my_bot.db
-MONITOR_INTERVAL_SECONDS=300
-DEFAULT_KEYWORDS=release,update,alert
+AI_API_KEY=
+AI_BASE_URL=https://openrouter.ai
+AI_MODEL=deepseek/deepseek-chat:free
 ```
 
 ---
 
-## Quick Start
+## Quick Start (Docker Server Deployment)
 
-### 1. Environment & Dependencies
+Run the bot inside an isolated Docker container with `./projects` mounted to `/workspace`:
 
 ```bash
-cd C:\Projects\my_bot
+cp .env.example .env && mkdir -p projects data && docker compose up -d --build
+```
+
+### Local Launch (Without Docker)
+
+```bash
 python -m venv .venv
-.venv\Scripts\activate
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+python main.py
 ```
 
-### 2. Start Local LLM (Optional — Ollama)
-
-```bash
-ollama serve
-ollama pull qwen2.5:14b
-```
-
-### 3. Launch the Bot
-
-```bash
-python bot.py
-```
-
-### 4. Core Bot Commands
+### Core Bot Commands
 
 | Command | Access | Description |
 | :--- | :--- | :--- |
-| `/start` | Authorized | Initializes user profile, displays active LLM backend, and shows quick actions. |
-| `/clear` | Authorized | Wipes current conversation history in SQLite to start a fresh context window. |
-| `/model [name]` | Admin / User | Switches active LLM model or displays current temperature and context limits. |
-| `/watch [channel]` | Admin | Subscribes the monitor worker to a target channel with optional keyword filters. |
-| `/status` | Admin | Reports uptime, SQLite database size, active watchlists, and LLM endpoint health. |
+| `/menu` / `/panel` | Whitelisted (`ALLOWED_IDS`) | Opens the mobile inline control panel (`Git Status`, `Git Pull`, `Pytest`, `Logs`, `Archive`, `Switch Project`). |
+| `/sh <cmd>` | Whitelisted (`ALLOWED_IDS`) | Executes a shell command safely inside `WORKSPACE_DIR` with a 30s timeout. |
+| `/start` | Authorized | Initializes user profile and displays quick actions. |
 
 ---
 
